@@ -11,7 +11,7 @@ use garbled_snark_verifier::{
 use m12_gates::{self as g, W};
 use m14_circuit::field::{self as f, Fe};
 
-use crate::poseidon;
+use crate::{fast_field as ff, poseidon};
 
 /// Exact mathematically tight upper bound on the number of pruned boundary siblings
 /// for opening `target` distinct leaves in a binary Merkle tree of depth `depth`.
@@ -54,6 +54,7 @@ fn eq_bits<C: CircuitContext>(c: &mut C, a: &[W], b: &[W]) -> W {
 
 /// Compare-swap two frontier slots by key `(!active, index)` so active slots come first
 /// in strictly ascending `index` order.
+#[allow(dead_code)]
 fn compare_swap_slot<C: CircuitContext>(c: &mut C, a: &mut FrontierSlot, b: &mut FrontierSlot) {
     // Swap iff:
     //   (!a.active && b.active) || (a.active && b.active && a.index > b.index)
@@ -96,6 +97,7 @@ fn compare_swap_slot<C: CircuitContext>(c: &mut C, a: &mut FrontierSlot, b: &mut
 
 /// Compact active frontier slots to the front preserving ascending `index` order,
 /// then truncate to `target_len`.
+#[allow(dead_code)]
 fn compact_slots<C: CircuitContext>(c: &mut C, slots: &mut Vec<FrontierSlot>, target_len: usize) {
     let n = slots.len();
     if n <= target_len {
@@ -214,64 +216,88 @@ pub fn verify_pruned_merkle_multiproof<C: CircuitContext>(
     pos[0] = TRUE_WIRE;
     let mut overflow = FALSE_WIRE;
 
+    // Dense upper-tree representation once `2^{cur_bits - 1} < slots.len()`:
+    // guarantees the information-theoretic minimum `min(Q, 2^{D - 1 - l})` compressions per level
+    // (total `sum_l min(Q, 2^{D-1-l}) = Q + S_max - 1`, e.g. 57 instead of 70 for D=7, Q=14)
+    // with ZERO sorting or compaction networks on the upper levels!
+    let mut dense: Option<Vec<(W, [Fe; 8])>> = None;
+
     for level in 0..depth {
         let cur_bits = depth - level;
         let next_bits = cur_bits - 1;
         let nodes_at_level = 1usize << cur_bits;
+        let parents_at_level = 1usize << next_bits;
 
-        // Compact if upper tree has fewer nodes than our slot array!
-        if slots.len() > nodes_at_level {
-            compact_slots(c, &mut slots, nodes_at_level);
+        if dense.is_none() && parents_at_level < slots.len() {
+            let mut buckets: Vec<(W, [Fe; 8])> =
+                vec![(FALSE_WIRE, zero_digest.clone()); nodes_at_level];
+            for (u, bucket) in buckets.iter_mut().enumerate() {
+                let mut u_active = FALSE_WIRE;
+                let mut u_dig = zero_digest.clone();
+                let u_const = g::const_bits(u as u128, cur_bits);
+                for sl in &slots {
+                    let idx_eq = eq_bits(c, &sl.index, &u_const);
+                    let hit = ff::and_safe(c, sl.active, idx_eq);
+                    // Active indices are pairwise distinct -> at most one `hit` is 1 -> free XOR!
+                    u_active = g::xor(c, u_active, hit);
+                    for lane in 0..8 {
+                        for b in 0..f::BITS {
+                            let masked = ff::and_safe(c, hit, sl.digest[lane].0[b]);
+                            u_dig[lane].0[b] = g::xor(c, u_dig[lane].0[b], masked);
+                        }
+                    }
+                }
+                *bucket = (u_active, u_dig);
+            }
+            dense = Some(buckets);
+            slots.clear();
         }
 
-        // Special fast path at the top level (cur_bits == 1, nodes_at_level == 2 -> root!):
-        // At most 2 active slots: either both [0, 1] are active (pair!), or 1 is active (needs 1 sibling).
-        if cur_bits == 1 {
-            if slots.len() > 2 {
-                compact_slots(c, &mut slots, 2);
-            } else if slots.len() == 2 {
-                let (head, tail) = slots.split_at_mut(1);
-                compare_swap_slot(c, &mut head[0], &mut tail[0]);
-            }
-            assert!(!slots.is_empty() && slots.len() <= 2);
-            if slots.len() == 1 {
-                let s0 = &slots[0];
-                let need_sib = s0.active;
-                let sib = select_digest_one_hot(c, &pos[..s_max], supplied_siblings);
-                advance_cursor(c, &mut pos, need_sib, &mut overflow);
-                let bit0 = s0.index[0];
-                let left = poseidon::select_digest(c, bit0, &s0.digest, &sib);
-                let right = poseidon::select_digest(c, bit0, &sib, &s0.digest);
-                let root = poseidon::compress(c, &left, &right);
-                slots = vec![FrontierSlot {
-                    active: s0.active,
-                    index: vec![],
-                    digest: root,
-                }];
-            } else {
-                // slots.len() == 2, compacted so if only 1 is active it's slots[0]!
-                let s0 = &slots[0];
-                let s1 = &slots[1];
-                let is_pair = g::and(c, s0.active, s1.active);
-                let not_s1 = g::not(c, s1.active);
-                let need_sib = g::and(c, s0.active, not_s1);
+        if let Some(cur_dense) = dense.take() {
+            let mut next_dense: Vec<(W, [Fe; 8])> = Vec::with_capacity(parents_at_level);
+            for p in 0..parents_at_level {
+                let (l_act, ref l_dig) = cur_dense[2 * p];
+                let (r_act, ref r_dig) = cur_dense[2 * p + 1];
+                // Exactly 1 sibling needed iff l_act ^ r_act (FREE XOR!).
+                let need_sib = g::xor(c, l_act, r_act);
                 let sib = select_digest_one_hot(c, &pos[..s_max], supplied_siblings);
                 advance_cursor(c, &mut pos, need_sib, &mut overflow);
 
-                // If paired: s0 is index 0 (left), s1 is index 1 (right).
-                // If unpaired: s0 is at s0.index[0], sibling is at !s0.index[0].
-                let bit0 = s0.index[0];
-                let unp_left = poseidon::select_digest(c, bit0, &s0.digest, &sib);
-                let unp_right = poseidon::select_digest(c, bit0, &sib, &s0.digest);
-                let left = poseidon::select_digest(c, is_pair, &unp_left, &s0.digest);
-                let right = poseidon::select_digest(c, is_pair, &unp_right, &s1.digest);
-                let root = poseidon::compress(c, &left, &right);
-                slots = vec![FrontierSlot {
-                    active: s0.active,
-                    index: vec![],
-                    digest: root,
-                }];
+                let left = poseidon::select_digest(c, l_act, &sib, l_dig);
+                let right = poseidon::select_digest(c, r_act, &sib, r_dig);
+                let parent_dig = poseidon::compress(c, &left, &right);
+                let parent_act = ff::or_safe(c, l_act, r_act);
+                next_dense.push((parent_act, parent_dig));
             }
+            if next_bits == 0 {
+                assert_eq!(next_dense.len(), 1);
+                slots = vec![FrontierSlot {
+                    active: next_dense[0].0,
+                    index: vec![],
+                    digest: next_dense[0].1.clone(),
+                }];
+            } else {
+                dense = Some(next_dense);
+            }
+            continue;
+        }
+
+        // Special fast path at the top level (cur_bits == 1, slots.len() == 1 -> root!).
+        if cur_bits == 1 {
+            assert_eq!(slots.len(), 1);
+            let s0 = &slots[0];
+            let need_sib = s0.active;
+            let sib = select_digest_one_hot(c, &pos[..s_max], supplied_siblings);
+            advance_cursor(c, &mut pos, need_sib, &mut overflow);
+            let bit0 = s0.index[0];
+            let left = poseidon::select_digest(c, bit0, &s0.digest, &sib);
+            let right = poseidon::select_digest(c, bit0, &sib, &s0.digest);
+            let root = poseidon::compress(c, &left, &right);
+            slots = vec![FrontierSlot {
+                active: s0.active,
+                index: vec![],
+                digest: root,
+            }];
             continue;
         }
 

@@ -1037,10 +1037,10 @@ fn control_spartan_whir_full_verifier_differential_garbled_and_mutations() {
     assert_eq!(mg_ct, dyn_nf);
     println!("Garbled MUTATED (changed_whir_opening_row): reject={mg_rej}, ct={mg_ct}");
 
-    // Write Phase 2 receipt
-    let receipt_path = crate_dir.join("receipts").join("phase2_control_verifier.json");
+    // Write latest control verifier receipt (preserving historical phase2_control_verifier.json)
+    let receipt_path = crate_dir.join("receipts").join("latest_control_verifier.json");
     let receipt = json!({
-        "phase": "phase2_complete_control_verifier",
+        "phase": "latest_control_verifier",
         "baseline_m14_nonfree_gates": 792_546_673u64,
         "control_dynamic_nonfree_gates": dyn_nf,
         "control_dynamic_free_gates": dyn_fr,

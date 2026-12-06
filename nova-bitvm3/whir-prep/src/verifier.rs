@@ -18,6 +18,7 @@ use crate::{
         self, ParsedOpeningsWires, STATEMENT_DIGEST_DOMAIN, SparseEntrySpec,
         SpartanWhirVerifierSpec,
     },
+    fast_field as ff,
     merkle_multi,
     poseidon::{self, Challenger},
     query_sampler,
@@ -148,12 +149,12 @@ fn eval_select<C: CircuitContext>(c: &mut C, var: &Fe, point: &[Q]) -> Q {
     let mut cur = var.clone();
     let mut acc = Q::one();
     for (idx, r) in point.iter().rev().enumerate() {
-        let vm1 = f::sub(c, &cur, &Fe::one());
+        let vm1 = ff::sub_mod(c, &cur, &Fe::one());
         let prod = q::mul_base(c, r, &vm1);
         let term = q::add(c, &prod, &Q::one());
         acc = if idx == 0 { term } else { q::mul(c, &acc, &term) };
         if idx + 1 < point.len() {
-            cur = f::square(c, &cur);
+            cur = ff::square_mod(c, &cur);
         }
     }
     acc
@@ -210,10 +211,10 @@ fn eval_mle_table_base<C: CircuitContext>(c: &mut C, evals: &[Fe], point: &[Q]) 
     let r0 = &point[0];
     let mut layer = Vec::with_capacity(half);
     for i in 0..half {
-        let diff = f::sub(c, &evals[i + half], &evals[i]);
+        let diff = ff::sub_mod(c, &evals[i + half], &evals[i]);
         let prod = q::mul_base(c, r0, &diff);
         let mut sum = prod;
-        sum.0[0] = f::add(c, &sum.0[0], &evals[i]);
+        sum.0[0] = ff::add_mod(c, &sum.0[0], &evals[i]);
         layer.push(sum);
     }
     eval_mle_table(c, &layer, &point[1..])
@@ -652,7 +653,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         let stir_vars: Vec<Fe> = sampled
             .sorted_indices
             .iter()
-            .map(|idx_bits| f::pow_const_base(c, rspec.folded_domain_gen, idx_bits))
+            .map(|idx_bits| ff::pow_const_base(c, rspec.folded_domain_gen, idx_bits))
             .collect();
 
         // Continuation constraint: first_power = 1
@@ -755,7 +756,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
 
     // Verify STIR constraints against final_poly using Horner evaluation in base field.
     for (idx_bits, fold_val) in final_sampled.sorted_indices.iter().zip(final_folds.iter()) {
-        let z = f::pow_const_base(c, fr.folded_domain_gen, idx_bits);
+        let z = ff::pow_const_base(c, fr.folded_domain_gen, idx_bits);
         let mut acc = parsed.final_poly.last().unwrap().clone();
         for coeff in parsed.final_poly[..parsed.final_poly.len() - 1].iter().rev() {
             let prod = q::mul_base(c, &acc, &z);

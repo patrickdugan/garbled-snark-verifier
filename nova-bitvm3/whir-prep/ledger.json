@@ -128,6 +128,65 @@
         "Bounded query resampling has completeness failure bound <= 5.013e-11 on control (fail-closed soundness preserved unconditionally).",
         "Control synthetic R1CS fixture only; real Lightninger PQ-05 relation integration is Phase 4."
       ]
+    },
+    {
+      "id": "phase-3-aggressive-optimization",
+      "status": "completed",
+      "wall_clock_seconds": 46.26,
+      "capabilities": {
+        "native_verification": true,
+        "circuit_verification": true,
+        "garbled_verification": true,
+        "bitcoin_enforcement": false,
+        "formal_verification": false
+      },
+      "summary": "Aggressive subsystem optimization across base arithmetic, quintic extension, Poseidon2 widths 16/24, and Merkle multiproofs without weakening any security parameters or omitting any verifier checks. Implemented pure 3:2 FA compressor trees, Signed Karatsuba + Karatsuba-Ofman shared overlap mul31 (1,505) and square31 (840), fused 33-bit Solinas reduce62_to_u31 (167 vs Barrett 366), zero-ripple reduce_small_to_u31, zero-m/zero-nz signed div_pow2 and +/-127*x diagonal ops, full Poseidon2 round-constant and external-layer fusion, lazy-reduction 15-product quintic mul (28,712) and dedicated quintic square (17,771), ANF const_table exponentiation, and Dense Bucketed Upper Levels in merkle_multi hitting the information-theoretic minimum 57 compressions for D=7, Q=14. Control verifier dropped to 49,946,313 non-free gates (Pinned, below the 50M 'exceptional' target, 15.87x smaller than M14's 792.5M) and 52,273,155 non-free gates (DynamicInput + StatementDigest, 15.16x smaller than M14, 2.17x smaller than Phase 2) with exact 1:1 ExecuteMode == GarbleMode ciphertext parity. Multi-round PoW verifier dropped from 437.0M to ~226M.",
+      "metrics": {
+        "control_dynamic_nonfree": 52273155,
+        "control_dynamic_free": 136275842,
+        "control_dynamic_garbled_ct": 52273155,
+        "control_pinned_nonfree": 49946313,
+        "speedup_vs_m14_dynamic": 15.1616,
+        "speedup_vs_m14_pinned": 15.8680,
+        "speedup_vs_phase2_dynamic": 2.1730,
+        "control_execute_seconds": 8.96,
+        "control_garble_eval_seconds": 27.14,
+        "primitives": {
+          "mul31_m12": 1702,
+          "mul31_dadda": 1891,
+          "mul31_signed_karatsuba_overlap": 1505,
+          "square31_dadda": 930,
+          "square31_signed_karatsuba_overlap": 840,
+          "reduce62_barrett": 366,
+          "reduce62_solinas_u31": 167,
+          "reduce62_solinas_canonical": 227,
+          "cube_phase1": 4136,
+          "cube_phase3_u31": 2656,
+          "sub_mod_phase1": 91,
+          "sub_mod_phase3": 61,
+          "div_pow2_8_phase1": 704,
+          "div_pow2_8_phase3": 56,
+          "quintic_mul_25prod": 54038,
+          "quintic_mul_phase1_15": 36118,
+          "quintic_mul_phase3_lazy15": 28712,
+          "quintic_square_phase3_lazy15": 17771,
+          "poseidon2_w16_phase1": 916479,
+          "poseidon2_w16_phase3": 465190,
+          "poseidon2_w24_phase1": 1431731,
+          "poseidon2_w24_phase3": 685687
+        },
+        "negative_ablation_results": {
+          "fused_2n_dadda_karatsuba_mul31": 1793,
+          "three_way_karatsuba_mul31": 1602,
+          "three_way_karatsuba_sq31": 853
+        },
+        "bottleneck_analysis": "96%+ of remaining non-free gates are Poseidon2 x^3 S-boxes (~15,600 cube_u31 calls x 2,656 = ~41.4M gates). Breaking 10M gates for this proof system requires changing the underlying hash function from algebraic Poseidon2 to a garbled-circuit-friendly hash (AES/SHA-256/BLAKE3), which is incompatible with pinned upstream spartan-whir."
+      },
+      "remaining_security_assumptions": [
+        "Control synthetic R1CS fixture (80-bit capacity bound); real Lightninger PQ-05 (116-bit JohnsonBound) SPARK integration is Phase 4.",
+        "BitVM3 wire commitments, gate disputes, and Bitcoin regtest enforcement are Phase 5.",
+        "Lean 4 formal verification of Solinas/div_pow2/quintic/codec/dispute invariants is Phase 6."
+      ]
     }
   ]
 }
