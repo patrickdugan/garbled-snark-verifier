@@ -440,14 +440,14 @@ pub enum ParsedOpeningsWires {
     },
 }
 
-struct WireWordReader<'a> {
-    wires: &'a [W],
-    word_idx: usize,
-    checks: Vec<W>,
+pub(crate) struct WireWordReader<'a> {
+    pub(crate) wires: &'a [W],
+    pub(crate) word_idx: usize,
+    pub(crate) checks: Vec<W>,
 }
 
 impl<'a> WireWordReader<'a> {
-    fn new(wires: &'a [W]) -> Self {
+    pub(crate) fn new(wires: &'a [W]) -> Self {
         assert_eq!(wires.len() % 32, 0);
         Self {
             wires,
@@ -457,7 +457,7 @@ impl<'a> WireWordReader<'a> {
     }
 
     /// Read one 32-bit word wire, enforce bit 31 == 0 AND bits[0..31] < P (`is_canonical`).
-    fn next_fe<C: CircuitContext>(&mut self, c: &mut C) -> Fe {
+    pub(crate) fn next_fe<C: CircuitContext>(&mut self, c: &mut C) -> Fe {
         let base = self.word_idx * 32;
         self.word_idx += 1;
         let bits32 = &self.wires[base..base + 32];
@@ -468,21 +468,21 @@ impl<'a> WireWordReader<'a> {
         Fe::from_wires(low31)
     }
 
-    fn expect_const<C: CircuitContext>(&mut self, c: &mut C, expected: u32) {
+    pub(crate) fn expect_const<C: CircuitContext>(&mut self, c: &mut C, expected: u32) {
         assert!(expected < P);
         let fe = self.next_fe(c);
         self.checks.push(f::eq(c, &fe, &Fe::constant(expected)));
     }
 
-    fn next_q<C: CircuitContext>(&mut self, c: &mut C) -> Q {
+    pub(crate) fn next_q<C: CircuitContext>(&mut self, c: &mut C) -> Q {
         Q(std::array::from_fn(|_| self.next_fe(c)))
     }
 
-    fn next_digest<C: CircuitContext>(&mut self, c: &mut C) -> [Fe; 8] {
+    pub(crate) fn next_digest<C: CircuitContext>(&mut self, c: &mut C) -> [Fe; 8] {
         std::array::from_fn(|_| self.next_fe(c))
     }
 
-    fn next_sumcheck<C: CircuitContext>(
+    pub(crate) fn next_sumcheck<C: CircuitContext>(
         &mut self,
         c: &mut C,
         rounds: usize,
@@ -504,7 +504,7 @@ impl<'a> WireWordReader<'a> {
         (polys, pows)
     }
 
-    fn next_openings<C: CircuitContext>(
+    pub(crate) fn next_openings<C: CircuitContext>(
         &mut self,
         c: &mut C,
         is_base: bool,

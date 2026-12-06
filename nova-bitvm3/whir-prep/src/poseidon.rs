@@ -439,18 +439,16 @@ pub fn permute<C: CircuitContext>(c: &mut C, state: &mut [Fe]) {
 fn permute_with_out_lanes<C: CircuitContext>(c: &mut C, state: &mut [Fe], out_lanes: usize) {
     let w = state.len();
     assert!(out_lanes <= w);
-    let (rc_init, rc_int, rc_final, diag_ops): (&[u32], &[u32], &[u32], &[DiagOp]) = match w {
+    let (rc_init, rc_int, rc_final): (&[u32], &[u32], &[u32]) = match w {
         16 => (
             &RC_16_EXTERNAL_INITIAL,
             &RC_16_INTERNAL,
             &RC_16_EXTERNAL_FINAL,
-            &DIAG_OPS_16,
         ),
         24 => (
             &RC_24_EXTERNAL_INITIAL,
             &RC_24_INTERNAL,
             &RC_24_EXTERNAL_FINAL,
-            &DIAG_OPS_24,
         ),
         _ => panic!("unsupported Poseidon2 width {w}"),
     };
@@ -510,6 +508,89 @@ fn permute_with_out_lanes<C: CircuitContext>(c: &mut C, state: &mut [Fe], out_la
         }
         return;
     }
+
+    // Streaming component template reuse: when every lane is either constant `Fe::zero()` or
+    // fully dynamic non-constant wires and all dynamic wires are mutually distinct, execute
+    // inside `with_named_child` keyed by `(width, out_lanes, zero_mask)`. This eliminates
+    // multi-billion-wire root MetadataPass allocations while preserving the exact circuit!
+    let mut zero_mask: u32 = 0;
+    let mut can_template = true;
+    let mut dyn_wires: Vec<W> = Vec::with_capacity(w * BITS);
+    for (i, fe) in state.iter().enumerate() {
+        if fe.0.iter().all(|&b| b == FALSE_WIRE) {
+            zero_mask |= 1u32 << i;
+        } else if fe.0.iter().all(|&b| b != FALSE_WIRE && b != TRUE_WIRE) {
+            dyn_wires.extend_from_slice(&fe.0);
+        } else {
+            can_template = false;
+            break;
+        }
+    }
+    if can_template && !dyn_wires.is_empty() {
+        let mut sorted = dyn_wires.clone();
+        sorted.sort_unstable();
+        if sorted.windows(2).all(|p| p[0] != p[1]) {
+            let key: [u8; 8] = [
+                b'P',
+                w as u8,
+                out_lanes as u8,
+                0,
+                (zero_mask & 0xFF) as u8,
+                ((zero_mask >> 8) & 0xFF) as u8,
+                ((zero_mask >> 16) & 0xFF) as u8,
+                ((zero_mask >> 24) & 0xFF) as u8,
+            ];
+            let out_arity = out_lanes * BITS;
+            let out_wires: Vec<W> = c.with_named_child(
+                key,
+                dyn_wires,
+                |child_c, inp_w| {
+                    let mut child_state: Vec<Fe> = Vec::with_capacity(w);
+                    let mut pos = 0usize;
+                    for i in 0..w {
+                        if (zero_mask >> i) & 1 == 1 {
+                            child_state.push(Fe::zero());
+                        } else {
+                            child_state.push(Fe::from_wires(&inp_w[pos..pos + BITS]));
+                            pos += BITS;
+                        }
+                    }
+                    permute_with_out_lanes_raw(child_c, &mut child_state, out_lanes);
+                    let mut flat = Vec::with_capacity(out_arity);
+                    for fe in child_state.iter().take(out_lanes) {
+                        flat.extend_from_slice(&fe.0);
+                    }
+                    flat
+                },
+                out_arity,
+            );
+            for i in 0..out_lanes {
+                state[i] = Fe::from_wires(&out_wires[i * BITS..(i + 1) * BITS]);
+            }
+            return;
+        }
+    }
+
+    permute_with_out_lanes_raw(c, state, out_lanes);
+}
+
+fn permute_with_out_lanes_raw<C: CircuitContext>(c: &mut C, state: &mut [Fe], out_lanes: usize) {
+    let w = state.len();
+    let (rc_init, rc_int, rc_final, diag_ops): (&[u32], &[u32], &[u32], &[DiagOp]) = match w {
+        16 => (
+            &RC_16_EXTERNAL_INITIAL,
+            &RC_16_INTERNAL,
+            &RC_16_EXTERNAL_FINAL,
+            &DIAG_OPS_16,
+        ),
+        24 => (
+            &RC_24_EXTERNAL_INITIAL,
+            &RC_24_INTERNAL,
+            &RC_24_EXTERNAL_FINAL,
+            &DIAG_OPS_24,
+        ),
+        _ => panic!("unsupported Poseidon2 width {w}"),
+    };
 
     let mut s: Vec<Vec<W>> = state.iter().map(|fe| fe.0.clone()).collect();
 

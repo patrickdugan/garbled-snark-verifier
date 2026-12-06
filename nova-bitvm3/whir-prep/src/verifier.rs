@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use garbled_snark_verifier::{
-    CircuitContext, Gate, WireId,
-    circuit::{FromWires, WiresObject},
+    CircuitContext,
+    circuit::{CircuitMode, StreamingMode},
 };
 use m12_gates::W;
 use m14_circuit::field::{self as f, Fe, P};
@@ -33,8 +33,27 @@ pub struct StageCost {
     pub free_gates: u64,
 }
 
-/// Zero-overhead `CircuitContext` wrapper that records exact per-subsystem non-free and free gate counts.
-pub struct ProfiledContext<'a, C: CircuitContext> {
+/// Optional gate-counter inspection for streaming circuit contexts (implemented for `StreamingMode<M>`).
+pub trait ProfiledCircuitContext: CircuitContext {
+    fn gate_counts(&self) -> (u64, u64);
+}
+
+impl<M: CircuitMode> ProfiledCircuitContext for StreamingMode<M> {
+    fn gate_counts(&self) -> (u64, u64) {
+        match self {
+            StreamingMode::MetadataPass(_) => (0, 0),
+            StreamingMode::ExecutionPass(ctx) => {
+                let nf = ctx.gate_count.nonfree_gate_count();
+                (nf, ctx.gate_count.total_gate_count() - nf)
+            }
+        }
+    }
+}
+
+/// Zero-overhead profiler reading authoritative `StreamingMode` gate counts at stage boundaries
+/// while delegating all circuit construction (including `with_named_child` template reuse) directly
+/// to the underlying `StreamingMode` with zero wrapper overhead.
+pub struct ProfiledContext<'a, C: ProfiledCircuitContext> {
     pub inner: &'a mut C,
     pub nonfree: u64,
     pub free: u64,
@@ -43,23 +62,27 @@ pub struct ProfiledContext<'a, C: CircuitContext> {
     pub stages: Vec<StageCost>,
 }
 
-impl<'a, C: CircuitContext> ProfiledContext<'a, C> {
+impl<'a, C: ProfiledCircuitContext> ProfiledContext<'a, C> {
     pub fn new(inner: &'a mut C) -> Self {
+        let (nf, fr) = inner.gate_counts();
         Self {
             inner,
-            nonfree: 0,
-            free: 0,
-            last_nonfree: 0,
-            last_free: 0,
+            nonfree: nf,
+            free: fr,
+            last_nonfree: nf,
+            last_free: fr,
             stages: Vec::new(),
         }
     }
 
     pub fn mark(&mut self, stage: impl Into<String>) {
-        let dn = self.nonfree - self.last_nonfree;
-        let df = self.free - self.last_free;
-        self.last_nonfree = self.nonfree;
-        self.last_free = self.free;
+        let (nf, fr) = self.inner.gate_counts();
+        self.nonfree = nf;
+        self.free = fr;
+        let dn = nf.saturating_sub(self.last_nonfree);
+        let df = fr.saturating_sub(self.last_free);
+        self.last_nonfree = nf;
+        self.last_free = fr;
         self.stages.push(StageCost {
             stage: stage.into(),
             nonfree_gates: dn,
@@ -68,31 +91,32 @@ impl<'a, C: CircuitContext> ProfiledContext<'a, C> {
     }
 }
 
-impl<'a, C: CircuitContext> CircuitContext for ProfiledContext<'a, C> {
-    type Mode = C::Mode;
+pub(crate) struct StageRecorder {
+    last_nonfree: u64,
+    last_free: u64,
+    pub(crate) stages: Vec<StageCost>,
+}
 
-    fn issue_wire(&mut self) -> WireId {
-        self.inner.issue_wire()
-    }
-
-    fn add_gate(&mut self, gate: Gate) {
-        if gate.gate_type.is_free() {
-            self.free += 1;
-        } else {
-            self.nonfree += 1;
+impl StageRecorder {
+    pub(crate) fn new(start_nf: u64, start_fr: u64) -> Self {
+        Self {
+            last_nonfree: start_nf,
+            last_free: start_fr,
+            stages: Vec::new(),
         }
-        self.inner.add_gate(gate);
     }
 
-    fn with_named_child<I: WiresObject, O: FromWires>(
-        &mut self,
-        key: [u8; 8],
-        inputs: I,
-        f: impl Fn(&mut Self, &I) -> O,
-        arity: usize,
-    ) -> O {
-        let _ = (key, arity);
-        f(self, &inputs)
+    pub(crate) fn record(&mut self, counts: (u64, u64), stage: impl Into<String>) {
+        let (nf, fr) = counts;
+        let dn = nf.saturating_sub(self.last_nonfree);
+        let df = fr.saturating_sub(self.last_free);
+        self.last_nonfree = nf;
+        self.last_free = fr;
+        self.stages.push(StageCost {
+            stage: stage.into(),
+            nonfree_gates: dn,
+            free_gates: df,
+        });
     }
 }
 
@@ -117,7 +141,7 @@ struct WhirConstraintWires {
 }
 
 /// Compute `Point::expand_from_univariate(z, n) = [z^(2^(n-1)), ..., z^2, z]`.
-fn expand_from_univariate<C: CircuitContext>(c: &mut C, z: &Q, n: usize) -> Vec<Q> {
+pub(crate) fn expand_from_univariate<C: CircuitContext>(c: &mut C, z: &Q, n: usize) -> Vec<Q> {
     let mut res = vec![Q::zero(); n];
     let mut cur = z.clone();
     for i in (0..n).rev() {
@@ -130,7 +154,7 @@ fn expand_from_univariate<C: CircuitContext>(c: &mut C, z: &Q, n: usize) -> Vec<
 }
 
 /// Compute `eq(a, b) = prod_i (1 + 2*a_i*b_i - a_i - b_i)`.
-fn eq_point_eval<C: CircuitContext>(c: &mut C, a: &[Q], b: &[Q]) -> Q {
+pub(crate) fn eq_point_eval<C: CircuitContext>(c: &mut C, a: &[Q], b: &[Q]) -> Q {
     assert_eq!(a.len(), b.len());
     let mut acc = Q::one();
     for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
@@ -221,7 +245,7 @@ fn eval_mle_table_base<C: CircuitContext>(c: &mut C, evals: &[Fe], point: &[Q]) 
 }
 
 /// Evaluate `evaluate_public_half(num_vars, public_inputs, point)` matching `protocol.rs:5027`.
-fn evaluate_public_half<C: CircuitContext>(
+pub(crate) fn evaluate_public_half<C: CircuitContext>(
     c: &mut C,
     num_vars: usize,
     public_inputs: &[Fe],
@@ -371,6 +395,319 @@ fn eval_constraints_poly_prefix<C: CircuitContext>(
     grand_sum
 }
 
+/// Reusable WHIR opening verification spec (shared by DirectSparse and SPARK openings).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WhirOpeningSpec {
+    pub num_variables: usize,
+    pub whir_domain_separator: Vec<u32>,
+    pub commitment_ood_samples: usize,
+    pub initial_folding_factor: usize,
+    pub starting_folding_pow_bits: usize,
+    pub rounds: Vec<codec::WhirRoundSpec>,
+    pub final_round: codec::WhirFinalRoundSpec,
+}
+
+impl WhirOpeningSpec {
+    pub fn query_completeness_failure_bound(&self) -> f64 {
+        let mut total = 0.0f64;
+        for r in &self.rounds {
+            total += query_sampler::completeness_failure_bound(
+                r.folded_domain_size(),
+                r.target_queries(),
+                r.max_query_draws,
+            );
+        }
+        total += query_sampler::completeness_failure_bound(
+            self.final_round.folded_domain_size(),
+            self.final_round.target_queries(),
+            self.final_round.max_query_draws,
+        );
+        total.min(1.0)
+    }
+}
+
+/// Parsed in-circuit wires of a single WHIR opening proof.
+pub struct ParsedWhirOpeningWires {
+    pub initial_ood_answers: Vec<Q>,
+    pub initial_sumcheck_polys: Vec<[Q; 2]>,
+    pub initial_sumcheck_pows: Vec<Fe>,
+    pub rounds: Vec<codec::ParsedWhirRoundWires>,
+    pub final_poly: Vec<Q>,
+    pub final_pow_witness: Fe,
+    pub final_openings: ParsedOpeningsWires,
+    pub final_sumcheck_polys: Vec<[Q; 2]>,
+    pub final_sumcheck_pows: Vec<Fe>,
+}
+
+/// Verify a complete WHIR opening proof from the point immediately BEFORE sampling the
+/// initial batching challenge `gamma_0` (i.e. statement & OOD claims already observed).
+/// Works identically for `verify_finalize` (1 or multiple point claims) AND
+/// `PrescribedPointPcs::verify_at` (SPARK read tables).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn verify_whir_opening_core<C: ProfiledCircuitContext>(
+    c: &mut C,
+    mut rec: Option<&mut StageRecorder>,
+    tr: &mut Challenger,
+    spec: &WhirOpeningSpec,
+    initial_root: &[Fe; 8],
+    init_eq_points: Vec<Vec<Q>>,
+    init_eq_evals: Vec<Q>,
+    proof: &ParsedWhirOpeningWires,
+    checks: &mut Vec<W>,
+    stage_prefix: &str,
+) {
+    let gamma_0 = tr.sample_ext(c);
+    let mut claimed_eval = combine_evals_with_gamma(c, &init_eq_evals, &gamma_0, 0);
+    let mut constraints = vec![WhirConstraintWires {
+        gamma: gamma_0,
+        first_power: 0,
+        num_variables: spec.num_variables,
+        eq_points: init_eq_points,
+        select_vars: vec![],
+    }];
+
+    let mut round_folding_randomness: Vec<Vec<Q>> = Vec::with_capacity(spec.rounds.len() + 2);
+    let fold_0 = verify_whir_sumcheck_rounds(
+        c,
+        tr,
+        &mut claimed_eval,
+        &proof.initial_sumcheck_polys,
+        &proof.initial_sumcheck_pows,
+        spec.starting_folding_pow_bits,
+        checks,
+    );
+    round_folding_randomness.push(fold_0);
+    if !stage_prefix.is_empty() {
+        if let Some(r) = rec.as_deref_mut() {
+            r.record(c.gate_counts(), format!("{stage_prefix}_initial_sumcheck"));
+        }
+    }
+
+    let mut prev_commitment = initial_root.clone();
+    for (idx, (rspec, rwire)) in spec.rounds.iter().zip(proof.rounds.iter()).enumerate() {
+        tr.observe_slice(c, &rwire.commitment);
+        let mut r_ood_points = Vec::with_capacity(rspec.ood_samples);
+        for ans in &rwire.ood_answers {
+            let z = tr.sample_ext(c);
+            let pt = expand_from_univariate(c, &z, rspec.num_variables);
+            tr.observe_ext(c, ans);
+            r_ood_points.push(pt);
+        }
+
+        if rspec.pow_bits > 0 {
+            checks.push(tr.check_witness(c, rspec.pow_bits, &rwire.pow_witness));
+        }
+        let _checkpoint = tr.sample(c);
+
+        let sampled = query_sampler::sample_stir_queries(
+            c,
+            tr,
+            rspec.domain_size,
+            rspec.folding_factor,
+            rspec.num_queries,
+            rspec.max_query_draws,
+            true,
+        );
+        checks.push(sampled.ok);
+        let gamma = sampled.next_ext.expect("intermediate round samples gamma");
+
+        let cur_fold_rand = round_folding_randomness.last().unwrap();
+        let (leaf_digests, folds, sib_count, siblings) = match &rwire.openings {
+            ParsedOpeningsWires::Base {
+                rows,
+                sibling_count,
+                siblings,
+            } => {
+                assert_eq!(idx, 0);
+                let digs: Vec<[Fe; 8]> = rows.iter().map(|row| poseidon::leaf(c, row)).collect();
+                let folds: Vec<Q> = rows
+                    .iter()
+                    .map(|row| eval_mle_table_base(c, row, cur_fold_rand))
+                    .collect();
+                (digs, folds, sibling_count, siblings)
+            }
+            ParsedOpeningsWires::Extension {
+                rows,
+                sibling_count,
+                siblings,
+            } => {
+                assert!(idx > 0);
+                let digs: Vec<[Fe; 8]> = rows
+                    .iter()
+                    .map(|row| {
+                        let flat: Vec<Fe> = row.iter().flat_map(|q| q.0.iter().cloned()).collect();
+                        poseidon::leaf(c, &flat)
+                    })
+                    .collect();
+                let folds: Vec<Q> = rows
+                    .iter()
+                    .map(|row| eval_mle_table(c, row, cur_fold_rand))
+                    .collect();
+                (digs, folds, sibling_count, siblings)
+            }
+        };
+
+        let merkle_ok = merkle_multi::verify_pruned_merkle_multiproof(
+            c,
+            rspec.tree_depth(),
+            &leaf_digests,
+            &sampled.sorted_indices,
+            sib_count,
+            siblings,
+            &prev_commitment,
+        );
+        checks.push(merkle_ok);
+
+        let stir_vars: Vec<Fe> = sampled
+            .sorted_indices
+            .iter()
+            .map(|idx_bits| ff::pow_const_base(c, rspec.folded_domain_gen, idx_bits))
+            .collect();
+
+        let mut combined_evals = rwire.ood_answers.clone();
+        combined_evals.extend(folds);
+        let delta = combine_evals_with_gamma(c, &combined_evals, &gamma, 1);
+        claimed_eval = q::add(c, &claimed_eval, &delta);
+
+        constraints.push(WhirConstraintWires {
+            gamma,
+            first_power: 1,
+            num_variables: rspec.num_variables,
+            eq_points: r_ood_points,
+            select_vars: stir_vars,
+        });
+
+        let next_fold = verify_whir_sumcheck_rounds(
+            c,
+            tr,
+            &mut claimed_eval,
+            &rwire.sumcheck_polys,
+            &rwire.sumcheck_pows,
+            rspec.folding_pow_bits,
+            checks,
+        );
+        round_folding_randomness.push(next_fold);
+        prev_commitment = rwire.commitment.clone();
+        if !stage_prefix.is_empty() {
+            if let Some(r) = rec.as_deref_mut() {
+                r.record(c.gate_counts(), format!("{stage_prefix}_round_{idx}"));
+            }
+        }
+    }
+
+    for coeff in &proof.final_poly {
+        tr.observe_ext(c, coeff);
+    }
+    let fr = &spec.final_round;
+    if fr.pow_bits > 0 {
+        checks.push(tr.check_witness(c, fr.pow_bits, &proof.final_pow_witness));
+    }
+    let final_sampled = query_sampler::sample_stir_queries(
+        c,
+        tr,
+        fr.domain_size,
+        fr.folding_factor,
+        fr.num_queries,
+        fr.max_query_draws,
+        false,
+    );
+    checks.push(final_sampled.ok);
+    if !stage_prefix.is_empty() {
+        if let Some(r) = rec.as_deref_mut() {
+            r.record(c.gate_counts(), format!("{stage_prefix}_final_query_sampling"));
+        }
+    }
+
+    let last_fold_rand = round_folding_randomness.last().unwrap();
+    let (final_leaf_digests, final_folds, f_sib_count, f_siblings) = match &proof.final_openings {
+        ParsedOpeningsWires::Base {
+            rows,
+            sibling_count,
+            siblings,
+        } => {
+            assert!(spec.rounds.is_empty());
+            let digs: Vec<[Fe; 8]> = rows.iter().map(|row| poseidon::leaf(c, row)).collect();
+            let folds: Vec<Q> = rows
+                .iter()
+                .map(|row| eval_mle_table_base(c, row, last_fold_rand))
+                .collect();
+            (digs, folds, sibling_count, siblings)
+        }
+        ParsedOpeningsWires::Extension {
+            rows,
+            sibling_count,
+            siblings,
+        } => {
+            assert!(!spec.rounds.is_empty());
+            let digs: Vec<[Fe; 8]> = rows
+                .iter()
+                .map(|row| {
+                    let flat: Vec<Fe> = row.iter().flat_map(|q| q.0.iter().cloned()).collect();
+                    poseidon::leaf(c, &flat)
+                })
+                .collect();
+            let folds: Vec<Q> = rows
+                .iter()
+                .map(|row| eval_mle_table(c, row, last_fold_rand))
+                .collect();
+            (digs, folds, sibling_count, siblings)
+        }
+    };
+    if !stage_prefix.is_empty() {
+        if let Some(r) = rec.as_deref_mut() {
+            r.record(c.gate_counts(), format!("{stage_prefix}_final_leaf_hash_and_fold"));
+        }
+    }
+
+    let final_merkle_ok = merkle_multi::verify_pruned_merkle_multiproof(
+        c,
+        fr.tree_depth(),
+        &final_leaf_digests,
+        &final_sampled.sorted_indices,
+        f_sib_count,
+        f_siblings,
+        &prev_commitment,
+    );
+    checks.push(final_merkle_ok);
+    if !stage_prefix.is_empty() {
+        if let Some(r) = rec.as_deref_mut() {
+            r.record(c.gate_counts(), format!("{stage_prefix}_final_merkle_multiproof"));
+        }
+    }
+
+    for (idx_bits, fold_val) in final_sampled.sorted_indices.iter().zip(final_folds.iter()) {
+        let z = ff::pow_const_base(c, fr.folded_domain_gen, idx_bits);
+        let mut acc = proof.final_poly.last().unwrap().clone();
+        for coeff in proof.final_poly[..proof.final_poly.len() - 1].iter().rev() {
+            let prod = q::mul_base(c, &acc, &z);
+            acc = q::add(c, &prod, coeff);
+        }
+        checks.push(q::eq(c, &acc, fold_val));
+    }
+
+    let final_sc_rand = verify_whir_sumcheck_rounds(
+        c,
+        tr,
+        &mut claimed_eval,
+        &proof.final_sumcheck_polys,
+        &proof.final_sumcheck_pows,
+        fr.final_folding_pow_bits,
+        checks,
+    );
+    round_folding_randomness.push(final_sc_rand.clone());
+
+    let full_randomness: Vec<Q> = round_folding_randomness.into_iter().flatten().collect();
+    let eval_weights = eval_constraints_poly_prefix(c, &constraints, &full_randomness);
+    let final_value = eval_mle_table(c, &proof.final_poly, &final_sc_rand);
+    let expected_final = q::mul(c, &eval_weights, &final_value);
+    checks.push(q::eq(c, &claimed_eval, &expected_final));
+    if !stage_prefix.is_empty() {
+        if let Some(r) = rec.as_deref_mut() {
+            r.record(c.gate_counts(), format!("{stage_prefix}_final_poly_and_weights"));
+        }
+    }
+}
+
 /// Compute `control_statement_digest(public_inputs)` inside the circuit.
 pub fn compute_statement_digest<C: CircuitContext>(c: &mut C, public_inputs: &[Fe]) -> [Fe; 8] {
     let mut tr = Challenger::new();
@@ -387,15 +724,18 @@ pub fn compute_statement_digest<C: CircuitContext>(c: &mut C, public_inputs: &[F
 /// Returns a single wire: TRUE iff every format, canonicality, statement binding,
 /// Spartan sumcheck, R1CS matrix evaluation, WHIR proximity, Merkle multiproof,
 /// uniform query sampling, PoW grinding, and final polynomial check passes.
-pub fn verify_spartan_whir_profiled<C: CircuitContext>(
-    c: &mut ProfiledContext<'_, C>,
+pub fn verify_spartan_whir_profiled<C: ProfiledCircuitContext>(
+    prof: &mut ProfiledContext<'_, C>,
     spec: &SpartanWhirVerifierSpec,
     binding: &StatementBinding,
     wires: &[W],
 ) -> W {
+    let c = &mut *prof.inner;
+    let (start_nf, start_fr) = c.gate_counts();
+    let mut rec = StageRecorder::new(start_nf, start_fr);
     let proof_words_bits = (spec.total_framed_proof_words() + 1) * 32;
     let parsed = codec::parse_proof_in_circuit(c, spec, &wires[..proof_words_bits]);
-    c.mark("canonical_parse_and_range_check");
+    rec.record(c.gate_counts(), "canonical_parse_and_range_check");
 
     let mut checks = vec![parsed.format_ok];
 
@@ -449,7 +789,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         let got_dig = compute_statement_digest(c, &expected_public_inputs);
         checks.push(poseidon::digest_eq(c, &got_dig, want_dig));
     }
-    c.mark("statement_binding_and_digest");
+    rec.record(c.gate_counts(), "statement_binding_and_digest");
 
     // 2. Spartan context + WHIR initial commitment parsing
     let mut tr = Challenger::new();
@@ -469,7 +809,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         tr.observe_ext(c, ans);
         initial_ood_points.push(pt);
     }
-    c.mark("transcript_context_and_initial_ood");
+    rec.record(c.gate_counts(), "transcript_context_and_initial_ood");
 
     // 3. Spartan outer sumcheck + outer terminal identity
     let num_rounds_x = spec.num_rounds_x();
@@ -490,7 +830,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
     let ab_minus_c = q::sub(c, &ab, &parsed.outer_claims[2]);
     let expected_outer = q::mul(c, &eq_tau_rx, &ab_minus_c);
     checks.push(q::eq(c, &outer_claim, &expected_outer));
-    c.mark("spartan_outer_sumcheck");
+    rec.record(c.gate_counts(), "spartan_outer_sumcheck");
 
     // 4. Spartan inner sumcheck
     tr.observe_ext(c, &parsed.outer_claims[0]);
@@ -512,7 +852,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         inner_claim = sumcheck::spartan(c, &inner_claim, round, &r_i);
         r_y.push(r_i);
     }
-    c.mark("spartan_inner_sumcheck");
+    rec.record(c.gate_counts(), "spartan_inner_sumcheck");
 
     // 5. DirectSparse matrix evaluation + inner terminal identity
     let t_x = eq_evals_from_point(c, &r_x);
@@ -532,7 +872,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
     let abc = q::add(c, &eval_a, &bc);
     let expected_inner = q::mul(c, &abc, &eval_z);
     checks.push(q::eq(c, &inner_claim, &expected_inner));
-    c.mark("direct_sparse_matrix_closing");
+    rec.record(c.gate_counts(), "direct_sparse_matrix_closing");
 
     // 6. WHIR initial statement observation + initial sumcheck
     tr.observe(c, &Fe::constant(1)); // single PointEvalClaim
@@ -567,7 +907,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         &mut checks,
     );
     round_folding_randomness.push(fold_0);
-    c.mark("whir_initial_sumcheck");
+    rec.record(c.gate_counts(), "whir_initial_sumcheck");
 
     // 7. WHIR intermediate rounds
     let mut prev_commitment = parsed.witness_commitment;
@@ -681,7 +1021,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         );
         round_folding_randomness.push(next_fold);
         prev_commitment = rwire.commitment.clone();
-        c.mark(format!("whir_round_{idx}"));
+        rec.record(c.gate_counts(), format!("whir_round_{idx}"));
     }
 
     // 8. WHIR final round: observe final_poly, PoW, uniform final queries, Merkle multiproof,
@@ -703,7 +1043,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         false,
     );
     checks.push(final_sampled.ok);
-    c.mark("whir_final_query_sampling");
+    rec.record(c.gate_counts(), "whir_final_query_sampling");
 
     let last_fold_rand = round_folding_randomness.last().unwrap();
     let (final_leaf_digests, final_folds, f_sib_count, f_siblings) = match &parsed.final_openings {
@@ -740,7 +1080,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
             (digs, folds, sibling_count, siblings)
         }
     };
-    c.mark("whir_final_leaf_hash_and_fold");
+    rec.record(c.gate_counts(), "whir_final_leaf_hash_and_fold");
 
     let final_merkle_ok = merkle_multi::verify_pruned_merkle_multiproof(
         c,
@@ -752,7 +1092,7 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
         &prev_commitment,
     );
     checks.push(final_merkle_ok);
-    c.mark("whir_final_merkle_multiproof");
+    rec.record(c.gate_counts(), "whir_final_merkle_multiproof");
 
     // Verify STIR constraints against final_poly using Horner evaluation in base field.
     for (idx_bits, fold_val) in final_sampled.sorted_indices.iter().zip(final_folds.iter()) {
@@ -782,15 +1122,19 @@ pub fn verify_spartan_whir_profiled<C: CircuitContext>(
     let final_value = eval_mle_table(c, &parsed.final_poly, &final_sc_rand);
     let expected_final = q::mul(c, &eval_weights, &final_value);
     checks.push(q::eq(c, &claimed_eval, &expected_final));
-    c.mark("whir_final_poly_and_weights");
+    rec.record(c.gate_counts(), "whir_final_poly_and_weights");
 
     let out = f::and_all(c, &checks);
-    c.mark("final_and_aggregation");
+    rec.record(c.gate_counts(), "final_and_aggregation");
+    let (nf, fr) = c.gate_counts();
+    prof.nonfree = nf;
+    prof.free = fr;
+    prof.stages = rec.stages;
     out
 }
 
 /// Convenience entry point without external profiling wrapper (for streaming garbling/evaluation).
-pub fn verify_spartan_whir<C: CircuitContext>(
+pub fn verify_spartan_whir<C: ProfiledCircuitContext>(
     c: &mut C,
     spec: &SpartanWhirVerifierSpec,
     binding: &StatementBinding,

@@ -88,7 +88,35 @@ pub fn scale<C: CircuitContext>(c: &mut C, a: &Q, k: u32) -> Q {
     Q(std::array::from_fn(|i| ff::mul_const_fast(c, &a.0[i], k)))
 }
 
+fn all_dynamic_distinct(wires: &[W]) -> bool {
+    if wires.iter().any(|&w| w == FALSE_WIRE || w == TRUE_WIRE) {
+        return false;
+    }
+    let mut s = wires.to_vec();
+    s.sort_unstable();
+    s.windows(2).all(|p| p[0] != p[1])
+}
+
 pub fn mul_base<C: CircuitContext>(c: &mut C, a: &Q, b: &Fe) -> Q {
+    let mut flat = Vec::with_capacity(6 * BITS);
+    for fe in &a.0 {
+        flat.extend_from_slice(&fe.0);
+    }
+    flat.extend_from_slice(&b.0);
+    if all_dynamic_distinct(&flat) {
+        let out_w: Vec<W> = c.with_named_child(
+            *b"QMULBASE",
+            flat,
+            |cc, inp| {
+                let qa = Q::from_wires(&inp[..5 * BITS]);
+                let fb = Fe::from_wires(&inp[5 * BITS..6 * BITS]);
+                let r = Q(std::array::from_fn(|i| ff::mul_mod(cc, &qa.0[i], &fb)));
+                r.flatten()
+            },
+            5 * BITS,
+        );
+        return Q::from_wires(&out_w);
+    }
     Q(std::array::from_fn(|i| ff::mul_mod(c, &a.0[i], b)))
 }
 
@@ -210,6 +238,30 @@ pub fn mul<C: CircuitContext>(c: &mut C, a: &Q, b: &Q) -> Q {
         return mul_base(c, b, &a.0[0]);
     }
 
+    let mut flat = Vec::with_capacity(10 * BITS);
+    for fe in &a.0 {
+        flat.extend_from_slice(&fe.0);
+    }
+    for fe in &b.0 {
+        flat.extend_from_slice(&fe.0);
+    }
+    if all_dynamic_distinct(&flat) {
+        let out_w: Vec<W> = c.with_named_child(
+            *b"QMUL15LA",
+            flat,
+            |cc, inp| {
+                let qa = Q::from_wires(&inp[..5 * BITS]);
+                let qb = Q::from_wires(&inp[5 * BITS..10 * BITS]);
+                mul_raw(cc, &qa, &qb).flatten()
+            },
+            5 * BITS,
+        );
+        return Q::from_wires(&out_w);
+    }
+    mul_raw(c, a, b)
+}
+
+fn mul_raw<C: CircuitContext>(c: &mut C, a: &Q, b: &Q) -> Q {
     let d: [Vec<W>; 5] = std::array::from_fn(|i| ff::mul_raw31(c, &a.0[i].0, &b.0[i].0));
     let mut e: [[Option<Vec<W>>; 5]; 5] = Default::default();
     for i in 0..5 {
@@ -271,6 +323,23 @@ pub fn square<C: CircuitContext>(c: &mut C, a: &Q) -> Q {
         return Q::from_base(&ff::square_mod(c, &a.0[0]));
     }
 
+    let flat = a.flatten();
+    if all_dynamic_distinct(&flat) {
+        let out_w: Vec<W> = c.with_named_child(
+            *b"QSQ15LAZ",
+            flat,
+            |cc, inp| {
+                let qa = Q::from_wires(inp);
+                square_raw(cc, &qa).flatten()
+            },
+            5 * BITS,
+        );
+        return Q::from_wires(&out_w);
+    }
+    square_raw(c, a)
+}
+
+fn square_raw<C: CircuitContext>(c: &mut C, a: &Q) -> Q {
     let d: [Vec<W>; 5] = std::array::from_fn(|i| ff::square_raw31(c, &a.0[i].0));
     let mut e: [[Option<Vec<W>>; 5]; 5] = Default::default();
     for i in 0..5 {

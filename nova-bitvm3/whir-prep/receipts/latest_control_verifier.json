@@ -233,8 +233,8 @@
     }
   ],
   "timing_seconds": {
-    "execute_mode_dynamic": 8.0878067,
-    "garble_and_evaluate_dynamic": 16.9535084,
-    "total_test": 120.4404825
+    "execute_mode_dynamic": 4.5488689,
+    "garble_and_evaluate_dynamic": 13.6600088,
+    "total_test": 80.8238637
   }
 }

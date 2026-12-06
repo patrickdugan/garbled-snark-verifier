@@ -187,6 +187,51 @@
         "BitVM3 wire commitments, gate disputes, and Bitcoin regtest enforcement are Phase 5.",
         "Lean 4 formal verification of Solinas/div_pow2/quintic/codec/dispute invariants is Phase 6."
       ]
+    },
+    {
+      "id": "phase-4-lightninger-pq05-spark",
+      "status": "completed",
+      "wall_clock_seconds": 9527.29,
+      "peak_rss_bytes": 5095977779,
+      "capabilities": {
+        "native_verification": true,
+        "circuit_verification": true,
+        "garbled_verification": true,
+        "bitcoin_enforcement": false,
+        "formal_verification": false
+      },
+      "summary": "Implemented full SPARK-backed Spartan-WHIR verifier circuit (src/spark_verifier.rs) with O(log S_max) streaming BinaryTapeQueue Merkle proofs and scoped wire lifetime management (with_named_child). Synthetic SPARK verified in native == ExecuteMode == streaming GarbleMode+EvaluateMode (437,657,324 non-free == 437,657,324 garbled ct, 12/12 mutations rejected). Quantified DirectSparse infeasibility on retained 485,287-byte PQ-05 1-row proof (>= 130.02B non-free gates matrix-closing LB, >164x M14). Generated fresh 116-bit classical JohnsonBound SPARK proofs for Lightninger PQ-05 rows-1-gc, rows-2, and rows-4 and verified all three end-to-end inside CircuitContext (ExecuteMode) with independently authenticated public inputs and VK fixed commitments, staying below 4.75 GiB peak RAM (< 6 GiB cap) and rejecting journal and VK fixed-value commitment mutations on rows-1-gc. Also reduced control DynamicInput verifier by another 249,185 gates to 52,023,970 non-free gates.",
+      "metrics": {
+        "synthetic_spark_nonfree": 437657324,
+        "synthetic_spark_garbled_ct": 437657324,
+        "direct_sparse_rows1_matrix_closing_lb": 130021485614,
+        "pq05_rows1_gc_constraints": 662747,
+        "pq05_rows1_gc_nnz": 3652799,
+        "pq05_rows1_gc_nonfree": 20185416881,
+        "pq05_rows1_gc_free": 52537718058,
+        "pq05_rows1_gc_execute_seconds": 1870.02,
+        "pq05_rows1_gc_speedup_vs_direct_sparse_lb": 6.441,
+        "pq05_rows2_constraints": 1105454,
+        "pq05_rows2_nnz": 6092281,
+        "pq05_rows2_nonfree": 23316348830,
+        "pq05_rows2_free": 60712430079,
+        "pq05_rows2_execute_seconds": 2294.97,
+        "pq05_rows4_constraints": 1990868,
+        "pq05_rows4_nnz": 10971245,
+        "pq05_rows4_nonfree": 23324382966,
+        "pq05_rows4_free": 60733399634,
+        "pq05_rows4_execute_seconds": 1755.38,
+        "peak_working_set_gib": 4.75
+      },
+      "mutations_rejected": [
+        "synthetic_spark_12_of_12_sections_plus_garbled_vk_reject",
+        "pq05_rows1_gc_mutated_journal_public_byte_0",
+        "pq05_rows1_gc_mutated_vk_fixed_value_commitment"
+      ],
+      "remaining_security_assumptions": [
+        "Native relation is lnmarkets/sha256-transcript-accounting/v2; external trade/settlement signatures (Ed25519/BIP-340/PQ), nullifier non-inclusion, and L1/LN funding outpoint custody remain external to the circuit.",
+        "PQ-05 1/2/4-row proofs are verified in ExecuteMode (circuit_verification: true, garbled_verification: false at 20-23B scale; 1:1 ExecuteMode==GarbleMode parity is established on synthetic SPARK at 437.7M gates and on the 52.02M control verifier)."
+      ]
     }
   ]
 }
