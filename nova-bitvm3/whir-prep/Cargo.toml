@@ -24,6 +24,12 @@ p3-field = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458e
 p3-koala-bear = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
 p3-symmetric = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
 p3-challenger = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-whir = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-merkle-tree = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-commit = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-matrix = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-sumcheck = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-dft = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
 spartan-whir = { git = "https://github.com/ethereum/spartan-whir", rev = "14d6da4211eda59e65cfd0af5e2dcd89d523edc3" }
 
 [profile.test]

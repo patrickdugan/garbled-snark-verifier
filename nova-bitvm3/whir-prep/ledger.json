@@ -16,9 +16,9 @@
   },
   "baseline_m14_nonfree_gates": 792546673,
   "capability_flags": {
-    "native_verification": false,
-    "circuit_verification": false,
-    "garbled_verification": false,
+    "native_verification": true,
+    "circuit_verification": true,
+    "garbled_verification": true,
     "bitcoin_enforcement": false,
     "formal_verification": false
   },
@@ -62,6 +62,71 @@
       "remaining_security_assumptions": [
         "Phase 1 qualifies primitives and archived transcript replay only; full Spartan-WHIR proof verification is built in Phase 2.",
         "Upstream ethereum/spartan-whir license review required before distribution."
+      ]
+    },
+    {
+      "id": "phase-2-complete-control-verifier",
+      "status": "completed",
+      "wall_clock_seconds": 585.46,
+      "capabilities": {
+        "native_verification": true,
+        "circuit_verification": true,
+        "garbled_verification": true,
+        "bitcoin_enforcement": false
+      },
+      "summary": "Implemented full Spartan-WHIR DirectSparse verifier circuit over KoalaBear quintic extension (X^5 + X^2 - 1) and Poseidon2 (widths 16/24): canonical 32-bit framing/range checks, independent statement binding + statement digest, full in-circuit Fiat-Shamir transcript, outer/inner compact sumchecks, terminal identities, DirectSparse matrix evaluation, multi-round WHIR proximity verification, OOD evaluation, PoW grinding check_witness, uniform STIR query sampling with bounded resampling/duplicate suppression/Batcher sorting, and pruned Merkle multiproof verification with canonical zero-padding. Differential acceptance verified in native, ExecuteMode, and concurrent streaming GarbleMode+EvaluateMode with exact 1:1 non-free gate == ciphertext parity, plus 18/18 control mutations and 7/7 multi-round PoW mutations rejected.",
+      "metrics": {
+        "control_dynamic_nonfree": 113589358,
+        "control_dynamic_free": 301002545,
+        "control_dynamic_garbled_ct": 113589358,
+        "control_pinned_nonfree": 109025724,
+        "control_pinned_free": 288920009,
+        "control_ratio_vs_m14": 0.143322,
+        "control_completeness_fail_bound": 5.013e-11,
+        "control_execute_seconds": 44.5,
+        "control_garble_eval_seconds": 77.54,
+        "multiround_9var_pow_nonfree": 437047541,
+        "multiround_9var_pow_free": 1146030940,
+        "multiround_9var_pow_execute_seconds": 180.22,
+        "top_bottlenecks_control": {
+          "whir_final_merkle_multiproof_pct": 56.29,
+          "whir_final_leaf_hash_and_fold_pct": 17.59,
+          "spartan_inner_sumcheck_pct": 6.85,
+          "transcript_context_and_initial_ood_pct": 4.85,
+          "whir_final_query_sampling_pct": 4.04
+        }
+      },
+      "mutations_rejected": [
+        "changed_public_input_in_proof",
+        "changed_independent_statement",
+        "wrong_statement_digest",
+        "changed_witness_commitment",
+        "changed_outer_sumcheck",
+        "changed_outer_claim",
+        "changed_inner_sumcheck",
+        "changed_witness_evaluation",
+        "changed_initial_ood_answer",
+        "changed_whir_initial_sumcheck",
+        "changed_whir_final_poly",
+        "changed_whir_opening_row",
+        "changed_whir_merkle_sibling",
+        "wrong_version",
+        "trailing_word",
+        "non_canonical_word_eq_p",
+        "non_canonical_word_bit31",
+        "nonzero_padded_merkle_sibling",
+        "multiround_round0_commitment",
+        "multiround_round0_ood_answer",
+        "multiround_round0_pow_witness",
+        "multiround_round0_opening",
+        "multiround_round0_sumcheck",
+        "multiround_final_ext_opening",
+        "multiround_final_pow_witness"
+      ],
+      "remaining_security_assumptions": [
+        "Unoptimized Phase 2 baseline uses 113.6M non-free gates on control (80-bit capacity bound); Phase 3 optimizes arithmetic/Poseidon2/Merkle without weakening parameters.",
+        "Bounded query resampling has completeness failure bound <= 5.013e-11 on control (fail-closed soundness preserved unconditionally).",
+        "Control synthetic R1CS fixture only; real Lightninger PQ-05 relation integration is Phase 4."
       ]
     }
   ]

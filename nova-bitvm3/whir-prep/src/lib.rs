@@ -1,5 +1,9 @@
-//! Research gadgets only; no full proof acceptance API.
+//! Complete transparent Spartan-WHIR verifier circuit on BitVM3 M12/M14 `CircuitContext`.
+pub mod codec;
 pub mod constants;
-pub mod quintic;
+pub mod merkle_multi;
 pub mod poseidon;
+pub mod query_sampler;
+pub mod quintic;
 pub mod sumcheck;
+pub mod verifier;

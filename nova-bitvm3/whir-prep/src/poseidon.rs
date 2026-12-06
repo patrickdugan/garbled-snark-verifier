@@ -187,7 +187,7 @@ impl Challenger {
         }
     }
 
-    fn duplex<C: CircuitContext>(&mut self, c: &mut C) {
+    pub(crate) fn duplex<C: CircuitContext>(&mut self, c: &mut C) {
         let n = self.input.len();
         assert!(n <= 8);
         if n != 0 {
