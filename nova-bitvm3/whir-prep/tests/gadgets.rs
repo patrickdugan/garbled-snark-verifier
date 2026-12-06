@@ -1,4 +1,4 @@
-use garbled_snark_verifier::{WireId,circuit::{CircuitBuilder,CircuitInput,EncodeInput,ExecuteMode,StreamingResult}};
+use garbled_snark_verifier::{WireId,circuit::{CircuitBuilder,CircuitInput,CircuitMode,EncodeInput,ExecuteMode,StreamingResult}};
 use m14_circuit::field::{Fe,P};
 use p3_field::{PrimeCharacteristicRing,PrimeField32,BasedVectorSpace,extension::QuinticTrinomialExtensionField};
 use p3_koala_bear::{KoalaBear as KB,default_koalabear_poseidon2_16,default_koalabear_poseidon2_24};
@@ -34,4 +34,46 @@ fn coeff(x:EF)->Vec<u32>{x.as_basis_coefficients_slice().iter().map(|x|x.as_cano
  let raw:Vec<u32>=values.into_iter().flat_map(coeff).collect();
  let r:StreamingResult<ExecuteMode,_,Vec<bool>>=CircuitBuilder::streaming_execute(Plain(bits(&raw)),1<<22,|c,w|{let v:Vec<Q>=w.chunks_exact(155).map(Q::from_wires).collect();sumcheck::spartan(c,&v[0],&v[1..v.len()-1],v.last().unwrap()).flatten()});
  assert_eq!(decode(&r.output_value),coeff(eval(x)));}
+}
+
+#[test]
+fn transcript_matches_pinned_p3(){
+ use p3_challenger::{CanObserve,CanSample,CanFinalizeDigest,DuplexChallenger};
+ let xs:Vec<u32>=(0..18).map(|i|((i+1)*1234567)%P).collect();
+ let mut native=DuplexChallenger::<KB,_,16,8>::new(default_koalabear_poseidon2_16());
+ let mut expected=Vec::new();
+ for &x in &xs[..7]{native.observe(KB::from_u32(x));}
+ for _ in 0..10{let x:KB=native.sample();expected.push(x.as_canonical_u32());}
+ for &x in &xs[7..]{native.observe(KB::from_u32(x));}
+ for _ in 0..5{let x:KB=native.sample();expected.push(x.as_canonical_u32());}
+ expected.extend(native.finalize().iter().map(|x|x.as_canonical_u32()));
+ let r:StreamingResult<ExecuteMode,_,Vec<bool>>=CircuitBuilder::streaming_execute(Plain(bits(&xs)),1<<22,|c,w|{
+   let v:Vec<Fe>=w.chunks_exact(31).map(Fe::from_wires).collect();
+   let mut tr=poseidon::Challenger::new();let mut out=Vec::new();
+   for x in &v[..7]{tr.observe(c,x);}
+   for _ in 0..10{out.extend(tr.sample(c).0);}
+   for x in &v[7..]{tr.observe(c,x);}
+   for _ in 0..5{out.extend(tr.sample(c).0);}
+   for x in tr.finalize(c){out.extend(x.0);}
+   out
+ });
+ assert_eq!(decode(&r.output_value),expected);
+ eprintln!("transcript nonfree={}",r.gate_count.nonfree_gate_count());
+}
+#[test]
+fn leaf_and_node_match_pinned_p3(){
+ use p3_symmetric::{CryptographicHasher,PseudoCompressionFunction,PaddingFreeSponge,TruncatedPermutation};
+ let xs:Vec<u32>=(0..19).map(|i|i+7).collect();
+ let hash=PaddingFreeSponge::<_,24,16,8>::new(default_koalabear_poseidon2_24());
+ let a:[KB;8]=hash.hash_iter(xs.iter().copied().map(KB::from_u32));
+ let b:[KB;8]=std::array::from_fn(|i|KB::from_u32(i as u32+101));
+ let comp=TruncatedPermutation::<_,2,8,16>::new(default_koalabear_poseidon2_16());
+ let want=comp.compress([a,b]);
+ let input:Vec<u32>=xs.iter().copied().chain(b.iter().map(|x|x.as_canonical_u32())).collect();
+ let r:StreamingResult<ExecuteMode,_,Vec<bool>>=CircuitBuilder::streaming_execute(Plain(bits(&input)),1<<22,|c,w|{
+   let v:Vec<Fe>=w.chunks_exact(31).map(Fe::from_wires).collect();
+   let a=poseidon::leaf(c,&v[..19]);let b:[Fe;8]=std::array::from_fn(|i|v[19+i].clone());
+   poseidon::compress(c,&a,&b).into_iter().flat_map(|x|x.0).collect::<Vec<_>>()
+ });
+ assert_eq!(decode(&r.output_value),want.iter().map(|x|x.as_canonical_u32()).collect::<Vec<_>>());
 }

@@ -1,0 +1,7 @@
+{
+  "schema": "whir-prep/quintic-reference/v1",
+  "cases": 1000,
+  "passed": 1000,
+  "method": "deterministic BigInt comparison of pair-symmetric and schoolbook convolution over KoalaBear, reduced modulo X^5+X^2-1",
+  "circuit_executed": false
+}
