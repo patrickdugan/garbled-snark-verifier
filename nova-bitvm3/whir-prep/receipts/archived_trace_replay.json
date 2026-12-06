@@ -1,0 +1,12 @@
+{
+  "schema": "whir-prep/trace-diagnostic/v1",
+  "upstream": "14d6da4211eda59e65cfd0af5e2dcd89d523edc3",
+  "p3": "458ef546a251ab4d9d73c453d24a414334786ca0",
+  "replay": {
+    "matched": 215,
+    "total": 215,
+    "first_mismatch": null
+  },
+  "method": "BigInt canonical Poseidon2, pinned numeric constants and length-bound duplex; archived trace is diagnostic input, not a proof. Rust gadgets not executed.",
+  "proof_verified": false
+}

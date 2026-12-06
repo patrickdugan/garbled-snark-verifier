@@ -1,0 +1,18 @@
+[package]
+name = "whir-bitvm-prep"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-only"
+[workspace]
+[dependencies]
+garbled-snark-verifier = { path = "../..", default-features = false }
+m14-circuit = { path = "../m14/circuit" }
+m12-gates = { path = "../m12/gates" }
+[dev-dependencies]
+p3-field = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-koala-bear = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-symmetric = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+p3-challenger = { git = "https://github.com/Client-Side-Proving/Plonky3", rev = "458ef546a251ab4d9d73c453d24a414334786ca0" }
+[profile.test]
+opt-level = 3
