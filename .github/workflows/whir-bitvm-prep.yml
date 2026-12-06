@@ -1,0 +1,19 @@
+name: WHIR BitVM prep
+on:
+  push:
+    branches: [research/whir-bitvm-prep]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gadgets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: 4
+      RAYON_NUM_THREADS: 4
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: cargo test --manifest-path nova-bitvm3/whir-prep/Cargo.toml --release -j 4 -- --nocapture --test-threads=4

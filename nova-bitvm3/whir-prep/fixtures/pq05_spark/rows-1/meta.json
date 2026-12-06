@@ -1,0 +1,44 @@
+{
+  "constraints": 662747,
+  "export_sha256": "0b3c85262d31d85518615fabcca6319b788eed0732701b3b0e8735a461bc2357",
+  "external_checks_not_in_circuit": [
+    "Ed25519 / BIP-340 / post-quantum trade and settlement signatures",
+    "Nullifier non-inclusion and spent-note set membership",
+    "L1/LN funding outpoint custody and channel balance authorization"
+  ],
+  "external_verification_required": true,
+  "full_vk_bytes": 73056937,
+  "full_vk_sha256": "7fe272e682474c6efa702d512f4b31c14b2dfc7881cb1a6a8370d002ce830faf",
+  "native_relation": "lnmarkets/sha256-transcript-accounting/v2",
+  "nonzero_matrix_entries": 3652799,
+  "proof_bytes": 2039256,
+  "proof_sha256": "7c587fecf9cf361e32ac1e6da560a75fe8508e6929997288e7b15c972e187084",
+  "public_field_elements": 404,
+  "public_inputs_bytes": 1624,
+  "public_inputs_sha256": "6e7047a3f6d7ae2366a1054ca0bb1cbd3ad76d6f9cf337b07b776180a01291df",
+  "rows": 1,
+  "schema": "whir-bitvm-01/pq05-spark-fixture/v1",
+  "security": {
+    "configured_classical_bits": 116,
+    "matrix_closing": "Spark",
+    "soundness_assumption": "JohnsonBound",
+    "spark_whir_params": "Some(SparkWhirParams { fixed_value: WhirParams { pow_bits: 9, folding_factor: 8, starting_log_inv_rate: 1, rs_domain_initial_reduction_factor: 8, folding_schedule: Some(ConstantFromSecondRound { first: 8, rest: 4 }), round_log_inv_rates: [] }, fixed_audit: WhirParams { pow_bits: 6, folding_factor: 8, starting_log_inv_rate: 1, rs_domain_initial_reduction_factor: 8, folding_schedule: Some(Constant(8)), round_log_inv_rates: [] }, read: WhirParams { pow_bits: 9, folding_factor: 8, starting_log_inv_rate: 1, rs_domain_initial_reduction_factor: 8, folding_schedule: Some(ConstantFromSecondRound { first: 8, rest: 4 }), round_log_inv_rates: [] } })",
+    "witness_whir_params": "WhirParams { pow_bits: 6, folding_factor: 8, starting_log_inv_rate: 1, rs_domain_initial_reduction_factor: 8, folding_schedule: Some(Constant(8)), round_log_inv_rates: [] }",
+    "zero_knowledge_mode": false
+  },
+  "spark_metadata": {
+    "col_memory_size": 2097152,
+    "layout": "SharedUnion",
+    "matrix_nnz_padded": 2097152,
+    "row_memory_size": 1048576,
+    "value_domain_size": 4194304
+  },
+  "timing_seconds": {
+    "native_verify": 0.0995399,
+    "prove": 26.598118200000002,
+    "setup": 9.9374842,
+    "synthesis": 0.0788895,
+    "total": 37.8665598
+  },
+  "witness_variables": 648473
+}
