@@ -1,0 +1,68 @@
+{
+  "schema": "whir-bitvm-01/ledger/v1",
+  "repository": "patrickdugan/garbled-snark-verifier",
+  "branch": "research/whir-bitvm-prep",
+  "upstream_pins": {
+    "spartan_whir": "14d6da4211eda59e65cfd0af5e2dcd89d523edc3",
+    "plonky3": "458ef546a251ab4d9d73c453d24a414334786ca0",
+    "pq05_satsh_commit": "29f99b2d0ce03258ecdad1a1ca5ae59277fd2712"
+  },
+  "resource_constraints": {
+    "cpu_only": true,
+    "max_threads": 4,
+    "hard_memory_cap_gib": 6,
+    "gpu_used": false,
+    "mainnet_broadcast": false
+  },
+  "baseline_m14_nonfree_gates": 792546673,
+  "capability_flags": {
+    "native_verification": false,
+    "circuit_verification": false,
+    "garbled_verification": false,
+    "bitcoin_enforcement": false,
+    "formal_verification": false
+  },
+  "milestones": [
+    {
+      "id": "phase-1-repair-and-qualify",
+      "status": "completed",
+      "wall_clock_seconds": 109.12,
+      "peak_rss_bytes": 817680384,
+      "capabilities": {
+        "native_verification": false,
+        "circuit_verification": false,
+        "garbled_verification": false,
+        "bitcoin_enforcement": false
+      },
+      "summary": "Resolved CI Rust toolchain override (stable vs root 1.90) and BasedVectorSpace type annotation; committed Cargo.lock; qualified quintic (25-product 53,944 vs 15-product 36,024 gates, -33.22%), Poseidon2 widths 16 (916,479) and 24 (1,431,731), duplex challenger (zero/partial/full/multi-block, length-binding, PoW, uniform threshold), canonical checks, compact Spartan/WHIR sumchecks, Merkle leaf/node/path, and all 215 archived transcript events (38,471,714 gates) with exact ExecuteMode == GarbleMode ciphertext parity.",
+      "metrics": {
+        "quintic_mul_25_nonfree": 53944,
+        "quintic_mul_15_nonfree": 36024,
+        "quintic_canonical_nonfree": 154,
+        "poseidon2_w16_nonfree": 916479,
+        "poseidon2_w24_nonfree": 1431731,
+        "spartan_sumcheck_deg2_nonfree": 114348,
+        "spartan_sumcheck_deg3_nonfree": 193541,
+        "whir_sumcheck_deg2_nonfree": 74353,
+        "merkle_depth4_path_nonfree": 5085946,
+        "archived_215_trace_nonfree": 38471714,
+        "archived_215_trace_garbled_ct": 38471714
+      },
+      "mutations_rejected": [
+        "non_canonical_base_p",
+        "non_canonical_quintic_all_5_coords",
+        "spartan_sumcheck_deg2_all_slots",
+        "spartan_sumcheck_deg3_all_slots",
+        "whir_sumcheck_all_slots",
+        "invalid_pow_witness",
+        "uniform_sampling_p_minus_1_boundary",
+        "merkle_leaf_sibling_root_index_bitflips",
+        "archived_215_trace_observed_bitflip"
+      ],
+      "remaining_security_assumptions": [
+        "Phase 1 qualifies primitives and archived transcript replay only; full Spartan-WHIR proof verification is built in Phase 2.",
+        "Upstream ethereum/spartan-whir license review required before distribution."
+      ]
+    }
+  ]
+}
