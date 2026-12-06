@@ -2,10 +2,10 @@
   "baseline_m14_nonfree_gates": 792546673,
   "phase": "phase3_aggressive_optimization",
   "phase2_control_dynamic_nonfree": 113589358,
-  "phase3_control_dynamic_free": 136275842,
-  "phase3_control_dynamic_garbled_ct": 52273155,
-  "phase3_control_dynamic_nonfree": 52273155,
-  "phase3_control_pinned_nonfree": 49946313,
+  "phase3_control_dynamic_free": 136166042,
+  "phase3_control_dynamic_garbled_ct": 52006551,
+  "phase3_control_dynamic_nonfree": 52006551,
+  "phase3_control_pinned_nonfree": 49679709,
   "primitives": {
     "cube_phase1": 4136,
     "cube_phase3_u31": 2656,
@@ -30,9 +30,9 @@
     "sub_mod_phase1": 91,
     "sub_mod_phase3": 61
   },
-  "speedup_vs_m14_dynamic": 15.161638378245966,
-  "speedup_vs_m14_pinned": 15.867971535756803,
-  "speedup_vs_phase2_dynamic": 2.1729960244412263,
+  "speedup_vs_m14_dynamic": 15.239362306490966,
+  "speedup_vs_m14_pinned": 15.953126315615094,
+  "speedup_vs_phase2_dynamic": 2.184135571689805,
   "subsystem_breakdown_dynamic": [
     {
       "free_gates": 49616,
@@ -80,8 +80,8 @@
       "stage": "whir_final_leaf_hash_and_fold"
     },
     {
-      "free_gates": 69922512,
-      "nonfree_gates": 26986754,
+      "free_gates": 69812712,
+      "nonfree_gates": 26720150,
       "stage": "whir_final_merkle_multiproof"
     },
     {
@@ -96,7 +96,7 @@
     }
   ],
   "timing_seconds": {
-    "execute_dynamic": 8.9598672,
-    "garble_and_evaluate_dynamic": 27.1420962
+    "execute_dynamic": 4.8517471,
+    "garble_and_evaluate_dynamic": 14.3055992
   }
 }

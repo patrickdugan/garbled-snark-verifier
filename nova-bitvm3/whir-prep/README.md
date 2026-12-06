@@ -1,14 +1,45 @@
-# WHIR BitVM prep
+# WHIR-BITVM-01: Transparent Spartan-WHIR Verifier on BitVM3
 
-Base f80c364fad9a0d0000426c2f208de03708e6e268. Target Spartan-WHIR 14d6da4211eda59e65cfd0af5e2dcd89d523edc3 / P3 458ef546a251ab4d9d73c453d24a414334786ca0. PQ-05 fixture: https://github.com/patrickdugan/SatsHedgeZero/tree/29f99b2d0ce03258ecdad1a1ca5ae59277fd2712/research/pq_proof_runtime
+Complete transparent **Spartan-WHIR** (DirectSparse + SPARK) verifier implemented over the existing BitVM3 M12/M14 garbled-circuit architecture (`CircuitContext`), eliminating elliptic-curve commitments, pairings, and Groth16 wrappers from the proof-verification path.
 
-Reuse M12/M14 CircuitContext and optimized base field. New quintic (15-product and 25-product versions), compact Spartan and WHIR round arithmetic, Poseidon2 widths 16/24, fixed-length leaf/node and length-bound duplex. The archived trace diagnostic is separate from cryptographic verification. Rust tests are written against pinned P3 but not compiled or run by the author. All full verifier, garbling, and Bitcoin acceptance flags are false.
+- **Upstream pins**: `ethereum/spartan-whir@14d6da4211eda59e65cfd0af5e2dcd89d523edc3`, `Client-Side-Proving/Plonky3@458ef546a251ab4d9d73c453d24a414334786ca0`
+- **Lightninger PQ-05 source**: `patrickdugan/SatsHedgeZero@29f99b2d0ce03258ecdad1a1ca5ae59277fd2712` (`research/pq_proof_runtime`)
+- **Field / Extension / Hash**: KoalaBear (`P = 2^31 - 2^24 + 1`), QuinticTrinomial (`X^5 + X^2 - 1`), Poseidon2 widths `16` and `24`
+- **License**: `GPL-3.0-only` (strict process boundary with MIT `SatsHedgeZero`)
 
-## Gates
-1. Compile and run cargo test --manifest-path nova-bitvm3/whir-prep/Cargo.toml --release -j 4. Resolve compiler/API errors and commit lockfile. Compare native/circuit random vectors, canonical checks, leaf/node, transcript including zero/partial/full blocks, proof-of-work, sample order and finalization. Count non-free gates in execute and actual streaming garbler; compare 15- and 25-product variants.
-2. Regenerate fresh upstream control proof/key and trace; retain archive divergence as separate receipt. 80-bit classical no-ZK DirectSparse control is not a production profile. Use exact independently pinned public input and key. Implement strict fixed-shape proof parser with canonical checks and exact consumption.
-3. Complete Spartan outer/inner sumcheck, terminal identities and matrix closing, WHIR OOD, fold, Merkle multiproof, terminal polynomial, query sampling and grinding. All challenges derived inside circuit. Uniform sampler needs exact rejection threshold and bounded resampling with explicit fail-closed semantics and completeness accounting. Current biased sampler must not replace uniform sampling. Trace values may only diagnose, never supply trusted challenges.
-4. Differential proof acceptance with fresh positives and all section mutations. Then benchmark PQ-05 one-row DirectSparse vs SPARK (new profile needs new proof/key). PQ-05 one-row direct key is 73 MB; proof 485287 bytes; signatures and nullifiers external. No numeric PQ security claim: audit QROM and digest security.
-5. Stream garbling and integrate circuit-wide label commitments, correct garbling/input binding, authenticated challenge index, full funding/dispute graph and timeout/data withholding checks. Measure ciphertexts, memory, vbytes, fees. Core regtest only. Existing Taproot signatures/custody remain classical.
+## Key Results Summary
 
-CPU only, 4 threads, hard 6 GiB runtime cap (separate from CI build). Keep GPL code here, separate process boundary for MIT SatsHedgeZero. Review upstream licensing before distribution.
+- **Control Verifier (Pinned Statement)**: **`49,679,709`** non-free gates — **below the 50M "exceptional" target**, **`15.95×`** smaller than M14's `792,546,673` non-free gates.
+- **Control Verifier (DynamicInput + StatementDigest)**: **`52,006,551`** non-free gates == **`52,006,551`** garbled ciphertexts (**`15.24×`** smaller than M14, `2.18×` smaller than Phase 2 baseline, exact 1:1 `ExecuteMode == GarbleMode` parity, 18/18 control + 7/7 multi-round PoW mutations rejected).
+- **Lightninger PQ-05 (116-bit Classical `JohnsonBound` SPARK)**: full in-circuit `ExecuteMode` acceptance on **`rows-1-gc`** (`20.19B` non-free, `6.44×` smaller than DirectSparse matrix-closing LB `130.02B`, 2/2 mutations rejected), **`rows-2`** (`23.32B`), and **`rows-4`** (`23.32B`, only `+0.034%` over 2 rows for 3× more constraints/nonzeros!), all below **`4.75 GiB`** peak working set (`< 6 GiB` cap).
+- **BitVM3 Enforcement & Stock Bitcoin Core `/Satoshi:31.1.0/` Regtest**: full cut-and-choose (`n=4, f=1`, `AesCcrGateHasher`, `Sha256LabelCommitHasher`), streaming Blake3 + chunked SHA-256 Merkle ciphertext commitment, 279-wire dynamic statement publication, equivocation `Delta` recovery, 4/4 real local gate disputes, honest accept & malicious reject streaming garbling, and 4 confirmed 3-leaf Taproot regtest transactions (`798 vB` total graph) + 4/4 negative mempool rejections.
+- **Lean 4.19 Formal Verification**: 6 modules ([`formal/WhirBitvmFormal/`](formal/WhirBitvmFormal/)), **40/40 theorems axiom-audited** with `0 sorry` and standard axioms only.
+
+## Directory Index
+
+| Path | Purpose |
+|---|---|
+| [`REPORT.md`](REPORT.md) | Complete quantitative research report, M14 comparison, capability matrix, assumptions, and unresolved bottlenecks |
+| [`ledger.json`](ledger.json) | Machine-readable Phase 1–6 milestone ledger |
+| [`src/`](src/) | Base field (`fast_field.rs`), quintic (`quintic.rs`), Poseidon2 (`poseidon.rs`), canonical codec (`codec.rs`), query sampler (`query_sampler.rs`), Merkle multiproof (`merkle_multi.rs`), DirectSparse verifier (`verifier.rs`), SPARK verifier (`spark_verifier.rs`), BitVM3 enforcement (`bitvm3.rs`) |
+| [`tests/`](tests/) | Phase 1 gadgets, Phase 2/3 verifier & optimizations, Phase 4 SPARK & PQ-05, Phase 5 BitVM3 enforcement |
+| [`scripts/regtest_whir_dispute.py`](scripts/regtest_whir_dispute.py) | Zero-dependency Python BIP-340/341/342 Bitcoin Core regtest dispute harness |
+| [`formal/`](formal/) | Lean 4.19 formal verification project (`lake build && lake env lean AxiomAudit.lean`) |
+| [`receipts/`](receipts/) | Machine-readable JSON verification receipts for Phases 1–6 |
+| [`fixtures/`](fixtures/) | Archived 215-event trace, control proof/VK, PQ-05 DirectSparse 1-row and SPARK 1/2/4-row proof bundles |
+
+## Quick Verification Commands
+
+```sh
+# Full non-ignored Rust verification suite (Phases 1, 2, 3, synthetic SPARK, Phase 5 BitVM3 garbled; <=4 threads, <2 GiB RAM)
+RAYON_NUM_THREADS=4 cargo test --manifest-path nova-bitvm3/whir-prep/Cargo.toml --release --locked -j 4 -- --test-threads=2
+
+# Full Lightninger PQ-05 1/2/4-row 116-bit JohnsonBound SPARK circuit verification (~2.6h sequential, <4.75 GiB RAM)
+RAYON_NUM_THREADS=4 cargo test --manifest-path nova-bitvm3/whir-prep/Cargo.toml --release --locked -j 4 --test spark_verifier_tests pq05_lightninger_spark_full_circuit_verification_and_direct_sparse_comparison -- --ignored --nocapture
+
+# Live Bitcoin Core regtest enforcement anchored to phase5_bitvm_garbled.json
+python3 nova-bitvm3/whir-prep/scripts/regtest_whir_dispute.py --bitcoind /path/to/bitcoind --garbled-receipt nova-bitvm3/whir-prep/receipts/phase5_bitvm_garbled.json --out-receipt nova-bitvm3/whir-prep/receipts/phase5_bitvm_regtest.json
+
+# Lean 4.19 formal verification & axiom audit (6 modules, 40 theorems)
+cd nova-bitvm3/whir-prep/formal && lake build && lake env lean AxiomAudit.lean
+```

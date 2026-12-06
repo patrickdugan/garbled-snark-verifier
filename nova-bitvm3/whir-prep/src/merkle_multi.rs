@@ -107,29 +107,33 @@ enum BinaryTapeQueue {
     Small {
         item_bits: usize,
         items: Vec<Vec<W>>,
-        /// Saturating one-hot cursor of length `items.len() + 1` (`pos[m]` = past end).
+        /// One-hot cursor of length `items.len()` (all FALSE once past end).
         pos: Vec<W>,
+        remaining: usize,
     },
     Node {
         item_bits: usize,
         w: [Vec<W>; 3],
-        off0: W,
         off1: W,
         off2: W,
         odd: bool,
+        remaining: usize,
         parent: Box<BinaryTapeQueue>,
     },
 }
 
 impl BinaryTapeQueue {
-    fn new(item_bits: usize, items: Vec<Vec<W>>) -> Self {
+    fn new(item_bits: usize, items: Vec<Vec<W>>, total_calls: usize) -> Self {
         if items.len() <= 4 {
-            let mut pos = vec![FALSE_WIRE; items.len() + 1];
-            pos[0] = TRUE_WIRE;
+            let mut pos = vec![FALSE_WIRE; items.len()];
+            if !pos.is_empty() {
+                pos[0] = TRUE_WIRE;
+            }
             Self::Small {
                 item_bits,
                 items,
                 pos,
+                remaining: total_calls,
             }
         } else {
             let w = [items[0].clone(), items[1].clone(), items[2].clone()];
@@ -146,14 +150,15 @@ impl BinaryTapeQueue {
                 pairs.push(pair);
                 i += 2;
             }
+            let parent_calls = total_calls.saturating_sub(1) / 2;
             Self::Node {
                 item_bits,
                 w,
-                off0: TRUE_WIRE,
                 off1: FALSE_WIRE,
                 off2: FALSE_WIRE,
                 odd: false,
-                parent: Box::new(Self::new(item_bits * 2, pairs)),
+                remaining: total_calls,
+                parent: Box::new(Self::new(item_bits * 2, pairs, parent_calls)),
             }
         }
     }
@@ -164,7 +169,10 @@ impl BinaryTapeQueue {
                 item_bits,
                 items,
                 pos,
+                remaining,
             } => {
+                debug_assert!(*remaining > 0);
+                *remaining -= 1;
                 let m = items.len();
                 let mut out = vec![FALSE_WIRE; *item_bits];
                 for s in 0..m {
@@ -188,9 +196,7 @@ impl BinaryTapeQueue {
                         }
                     }
                 }
-                if m > 0 {
-                    let step_last = g::and(c, step, pos[m - 1]);
-                    pos[m] = ff::or_safe(c, pos[m], step_last);
+                if *remaining > 0 && m > 0 {
                     for s in (1..m).rev() {
                         pos[s] = g::mux(c, step, pos[s], pos[s - 1]);
                     }
@@ -202,51 +208,52 @@ impl BinaryTapeQueue {
             BinaryTapeQueue::Node {
                 item_bits,
                 w,
-                off0,
                 off1,
                 off2,
                 odd,
+                remaining,
                 parent,
             } => {
+                debug_assert!(*remaining > 0);
+                *remaining -= 1;
                 if !*odd {
                     debug_assert_eq!(*off2, FALSE_WIRE);
                     // off ∈ {0, 1}: single mux!
                     let out = select_bits(c, *off1, &w[0], &w[1]);
-                    let new_off2 = g::and(c, *off1, step);
-                    let new_off1 = g::mux(c, step, *off1, *off0);
-                    let not_step = g::not(c, step);
-                    let new_off0 = g::and(c, *off0, not_step);
-                    *off0 = new_off0;
-                    *off1 = new_off1;
-                    *off2 = new_off2;
-                    *odd = true;
+                    if *remaining > 0 {
+                        // off ∈ {0, 1}: new_off2 = off1 & step, new_off1 = off1 ^ step (0 ANDs!)
+                        let new_off2 = g::and(c, *off1, step);
+                        let new_off1 = g::xor(c, *off1, step);
+                        *off1 = new_off1;
+                        *off2 = new_off2;
+                        *odd = true;
+                    }
                     out
                 } else {
                     // off ∈ {0, 1, 2}: two muxes!
                     let w01 = select_bits(c, *off1, &w[0], &w[1]);
                     let out = select_bits(c, *off2, &w01, &w[2]);
 
-                    // pull = (off + step >= 2) = off2 ^ (off1 & step) (mutually exclusive!)
-                    let off1_step = g::and(c, *off1, step);
-                    let pull = g::xor(c, *off2, off1_step);
+                    if *remaining > 0 {
+                        // pull = (off + step >= 2) = off2 ^ (off1 & step) (mutually exclusive!)
+                        let off1_step = g::and(c, *off1, step);
+                        let pull = g::xor(c, *off2, off1_step);
 
-                    let pair = parent.peek_and_advance(c, pull);
-                    let (p0, p1) = pair.split_at(*item_bits);
+                        let pair = parent.peek_and_advance(c, pull);
+                        let (p0, p1) = pair.split_at(*item_bits);
 
-                    let new_w0 = select_bits(c, pull, &w[0], &w[2]);
-                    let new_w1 = select_bits(c, pull, &w[1], p0);
-                    let new_w2 = select_bits(c, pull, &w[2], p1);
-                    w[0] = new_w0;
-                    w[1] = new_w1;
-                    w[2] = new_w2;
+                        let new_w0 = select_bits(c, pull, &w[0], &w[2]);
+                        let new_w1 = select_bits(c, pull, &w[1], p0);
+                        let new_w2 = select_bits(c, pull, &w[2], p1);
+                        w[0] = new_w0;
+                        w[1] = new_w1;
+                        w[2] = new_w2;
 
-                    // (off + step) mod 2 = off1 ^ step (0 ANDs!)
-                    let new_off1 = g::xor(c, *off1, step);
-                    let new_off0 = g::not(c, new_off1);
-                    *off0 = new_off0;
-                    *off1 = new_off1;
-                    *off2 = FALSE_WIRE;
-                    *odd = false;
+                        // (off + step) mod 2 = off1 ^ step (0 ANDs!)
+                        *off1 = g::xor(c, *off1, step);
+                        *off2 = FALSE_WIRE;
+                        *odd = false;
+                    }
                     out
                 }
             }
@@ -414,8 +421,17 @@ fn verify_pruned_merkle_multiproof_raw<C: CircuitContext>(
         .collect();
 
     // O(log S_max) amortized sibling tape queue + compact binary consumed counter!
+    let mut total_tape_calls = 0usize;
+    let mut sim_dense = false;
+    for level in 0..depth {
+        let parents_at_level = 1usize << (depth - 1 - level);
+        if !sim_dense && parents_at_level < target {
+            sim_dense = true;
+        }
+        total_tape_calls += if sim_dense { parents_at_level } else { target };
+    }
     let tape_items: Vec<Vec<W>> = supplied_siblings.iter().map(digest_to_bits).collect();
-    let mut tape = BinaryTapeQueue::new(8 * f::BITS, tape_items);
+    let mut tape = BinaryTapeQueue::new(8 * f::BITS, tape_items, total_tape_calls);
 
     // Counter width guaranteed never to wrap: total possible advances <= target * depth + 2.
     let max_advances = (target * depth).max(s_max) + 2;
@@ -648,7 +664,7 @@ mod tests {
                         let items: Vec<Vec<W>> =
                             (0..n).map(|i| wires[i * w..(i + 1) * w].to_vec()).collect();
                         let step_wires = &wires[n * w..];
-                        let mut q = BinaryTapeQueue::new(w, items);
+                        let mut q = BinaryTapeQueue::new(w, items, steps_len);
                         let mut out = Vec::with_capacity(steps_len * w);
                         for &sw in step_wires {
                             out.extend(q.peek_and_advance(c, sw));
