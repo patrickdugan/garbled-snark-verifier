@@ -979,3 +979,6 @@ fn reproduce_all_215_archived_transcript_events() {
         observed_inputs.len()
     );
 }
+
+#[path = "whir02/commitment.rs"]
+mod whir02_commitment;
