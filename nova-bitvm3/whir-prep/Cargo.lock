@@ -1731,6 +1731,7 @@ name = "whir-bitvm-prep"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "blake3",
  "crossbeam",
  "garbled-snark-verifier",
  "m12-gates",
