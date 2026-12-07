@@ -1,0 +1,26 @@
+name: WHIR-BITVM-02 pilot
+on:
+  pull_request:
+    paths:
+      - 'nova-bitvm3/whir-prep/**'
+      - '.github/workflows/whir-bitvm-02.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '4'
+      RAYON_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replay exact analytical pilot
+        run: |
+          node nova-bitvm3/whir-prep/whir02/analytic_pilot.mjs > /tmp/whir02-replay.json
+          diff -u nova-bitvm3/whir-prep/whir02/analytic_pilot_receipt.json /tmp/whir02-replay.json
+      - name: Qualify commitment circuit
+        run: |
+          rustc --version
+          cargo test --locked --manifest-path nova-bitvm3/whir-prep/Cargo.toml --test gadgets whir02_ -- --nocapture --test-threads=1

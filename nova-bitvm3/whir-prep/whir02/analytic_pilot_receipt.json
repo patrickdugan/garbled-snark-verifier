@@ -1,0 +1,98 @@
+{
+  "schema": "whir-bitvm-02/analytic-pilot/v1",
+  "baseline": {
+    "fixed": 6906789555,
+    "read0": 6838513531,
+    "read1": 6039173047,
+    "witness": 2529393824,
+    "residual": 1006495939,
+    "total": 23320365896
+  },
+  "projections": [
+    {
+      "openingFactor": 1,
+      "residualFactor": 1,
+      "addedGates": 0,
+      "projected": 23320365896,
+      "ratio": 1,
+      "ciphertext_bytes_at_16B": 373125854336
+    },
+    {
+      "openingFactor": 10,
+      "residualFactor": 1,
+      "addedGates": 0,
+      "projected": 3237882935,
+      "ratio": 7.202349919423508,
+      "ciphertext_bytes_at_16B": 51806126960
+    },
+    {
+      "openingFactor": 20,
+      "residualFactor": 1,
+      "addedGates": 0,
+      "projected": 2122189437,
+      "ratio": 10.988823848339605,
+      "ciphertext_bytes_at_16B": 33955030992
+    },
+    {
+      "openingFactor": 23,
+      "residualFactor": 1,
+      "addedGates": 0,
+      "projected": 1976664198,
+      "ratio": 11.797838965058242,
+      "ciphertext_bytes_at_16B": 31626627168
+    },
+    {
+      "openingFactor": 50,
+      "residualFactor": 1,
+      "addedGates": 0,
+      "projected": 1452773339,
+      "ratio": 16.052308553550624,
+      "ciphertext_bytes_at_16B": 23244373424
+    },
+    {
+      "openingFactor": 50,
+      "residualFactor": 2,
+      "addedGates": 0,
+      "projected": 949525370,
+      "ratio": 24.560024021264436,
+      "ciphertext_bytes_at_16B": 15192405920
+    },
+    {
+      "openingFactor": 100,
+      "residualFactor": 3,
+      "addedGates": 0,
+      "projected": 558637347,
+      "ratio": 41.74508922691128,
+      "ciphertext_bytes_at_16B": 8938197552
+    }
+  ],
+  "batching": {
+    "power_batch": {
+      "p": 7,
+      "m": 4,
+      "residual_vectors": 2400,
+      "challenge_pairs": 16800,
+      "root_histogram": {
+        "0": 804,
+        "1": 1008,
+        "2": 378,
+        "3": 210
+      },
+      "max_roots": 3,
+      "tight_vectors": 210,
+      "adaptive_known_challenge_cancellations": 7
+    },
+    "independent_weights": {
+      "p": 5,
+      "m": 3,
+      "residual_vectors": 124,
+      "challenge_pairs": 15500,
+      "false_accept_probability": "1/5"
+    }
+  },
+  "scope": {
+    "production_whir_batched": false,
+    "proof_security_established": false,
+    "projection_measured": false
+  }
+}
