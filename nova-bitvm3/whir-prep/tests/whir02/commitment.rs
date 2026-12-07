@@ -79,6 +79,7 @@ fn whir02_node_profiles() {
             |c, w| v2::node(c, &w[..256], &w[256..], profile));
         assert_eq!(out, bytes_bits(&native_node(&l, &r, profile)));
         assert_eq!(exec, garble);
+        assert_eq!(exec, count_garble_only(input.len(), |c, w| v2::node(c, &w[..256], &w[256..], profile)));
         counts.push(exec);
         println!("WHIR02_NODE profile={:?} gates={}", profile, exec);
     }
@@ -101,6 +102,7 @@ fn whir02_path_mutations() {
             |c, w| path_circuit(c, w, width, depth, profile));
         assert_eq!(out, vec![true]);
         assert_eq!(gates, cts);
+        assert_eq!(gates, count_garble_only(honest.len(), |c, w| path_circuit(c, w, width, depth, profile)));
         let mut rejects = 0;
         for bit in [0, width * 31, width * 31 + depth, honest.len() - 1] {
             let mut changed = honest.clone();
@@ -134,4 +136,19 @@ fn whir02_path_mutations() {
         rejects += 1;
         println!("WHIR02_PATH profile={:?} width={} depth={} gates={} rejects={}", profile, width, depth, gates, rejects);
     }
+}
+
+#[test]
+fn whir02_poseidon_control() {
+    // Same 16 dynamic canonical field inputs; digest formats differ by scheme.
+    let row: Vec<u32> = (0..16).map(|i| 17 + 11939 * i).collect();
+    let input = bits(&row);
+    let poseidon: StreamingResult<ExecuteMode, _, Vec<bool>> =
+        CircuitBuilder::streaming_execute(Plain(input), CAP, |c, w| {
+            let a: [Fe; 8] = std::array::from_fn(|i| Fe::from_wires(&w[i*31..(i+1)*31]));
+            let b: [Fe; 8] = std::array::from_fn(|i| Fe::from_wires(&w[(i+8)*31..(i+9)*31]));
+            poseidon::compress(c, &a, &b).iter().flat_map(|f| f.0.iter().copied()).collect()
+        });
+    println!("WHIR02_POSEIDON_NODE gates={}", poseidon.gate_count.nonfree_gate_count());
+    assert_eq!(poseidon.output_value.len(), 248);
 }
